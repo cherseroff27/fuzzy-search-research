@@ -7,6 +7,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
+import uuid
 import zipfile
 
 from . import __version__
@@ -103,7 +104,7 @@ class AnnotationStore:
                 self._invalidate_review(con, nid)
         return {"pinned": True}
 
-    def judge(self, nid, pid, label, preference, evidence_type, rationale, expected_revision):
+    def _validate_judgment(self, nid, pid, label, preference, evidence_type, rationale, expected_revision):
         self.validate(nid, pid)
         if label not in LABELS or preference not in PREFERENCES:
             raise ResearchError("Неизвестная метка или оценка предпочтений.")
@@ -122,23 +123,85 @@ class AnnotationStore:
             raise ResearchError("Предпочтения размечаются только для релевантных позиций.")
         if preference != "not_assessed" and not self.ws.needs[nid]["optional_preferences"].strip():
             raise ResearchError("У потребности нет желательных характеристик.")
+        return dict(label=label, preference=preference, evidence_type=evidence_type, rationale=rationale)
+
+    @staticmethod
+    def _current(con, nid, pid):
+        row = con.execute("SELECT * FROM judgments WHERE need_id=? AND product_id=?", (nid, pid)).fetchone()
+        return dict(row) if row else None
+
+    def _write_judgment(self, con, nid, pid, values, expected_revision, *, action="judgment", batch_id=None,
+                        only_unjudged=False):
+        old = self._current(con, nid, pid)
+        if (old["revision"] if old else 0) != expected_revision:
+            raise ConflictError("Запись изменилась в другом окне. Обновите список.")
+        if only_unjudged and old and old["label"] != "unjudged":
+            raise ConflictError("Быстрая разметка не перезаписывает существующие оценки.")
+        if old and all(old[key] == value for key, value in values.items()):
+            return old
+        new = {"need_id": nid, "product_id": pid, **values,
+               "revision": expected_revision + 1, "updated_utc": utc_now()}
+        con.execute("INSERT OR REPLACE INTO judgments VALUES (?,?,?,?,?,?,?,?)", tuple(new.values()))
+        # Keep manually considered candidates in the pool, including after an undo.
+        con.execute("INSERT OR IGNORE INTO pins VALUES (?,?)", (nid, pid))
+        event_new = {**new, "batch_id": batch_id} if batch_id else new
+        self._event(con, nid, pid, action, old, event_new)
+        self._invalidate_review(con, nid)
+        return new
+
+    def judge(self, nid, pid, label, preference, evidence_type, rationale, expected_revision):
+        values = self._validate_judgment(nid, pid, label, preference, evidence_type, rationale, expected_revision)
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            current = con.execute("SELECT * FROM judgments WHERE need_id=? AND product_id=?", (nid, pid)).fetchone()
-            old = dict(current) if current else None
-            if (old["revision"] if old else 0) != expected_revision:
-                raise ConflictError("Запись изменилась в другом окне. Обновите список.")
-            values = dict(label=label, preference=preference, evidence_type=evidence_type, rationale=rationale)
-            if old and all(old[key] == value for key, value in values.items()):
-                return old
-            new = {"need_id": nid, "product_id": pid, **values,
-                   "revision": expected_revision + 1, "updated_utc": utc_now()}
-            con.execute("INSERT OR REPLACE INTO judgments VALUES (?,?,?,?,?,?,?,?)", tuple(new.values()))
-            # Every manually judged product participates in the reviewed pool.
-            con.execute("INSERT OR IGNORE INTO pins VALUES (?,?)", (nid, pid))
-            self._event(con, nid, pid, "judgment", old, new)
-            self._invalidate_review(con, nid)
-            return new
+            return self._write_judgment(con, nid, pid, values, expected_revision)
+
+    def judge_many(self, nid, items, label, preference, evidence_type, rationale):
+        """One explicit expert action; every selected, unjudged pair or none."""
+        self.validate(nid)
+        if not 1 <= len(items) <= 100:
+            raise ResearchError("Выберите от 1 до 100 товаров на текущей странице.")
+        if label not in ("relevant", "not_relevant", "unknown"):
+            raise ResearchError("Быстрая разметка требует явной оценки.")
+        if len({item["product_id"] for item in items}) != len(items):
+            raise ResearchError("Повторяющийся товар в наборе.")
+        prepared = [(item["product_id"], item["expected_revision"],
+                     self._validate_judgment(nid, item["product_id"], label, preference,
+                                              evidence_type, rationale, item["expected_revision"]))
+                    for item in items]
+        batch_id = uuid.uuid4().hex
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            for pid, rev, values in prepared:
+                self._write_judgment(con, nid, pid, values, rev, action="quick_judgment",
+                                     batch_id=batch_id, only_unjudged=True)
+            return {"batch_id": batch_id, "count": len(prepared), "summary": self._summary(con, nid)}
+
+    def undo_batch(self, nid, batch_id):
+        """Restore prior unjudged states, retaining history and monotonic revisions."""
+        self.validate(nid)
+        if not isinstance(batch_id, str) or len(batch_id) != 32:
+            raise ResearchError("Некорректный идентификатор действия.")
+        with self.connect() as con:
+            con.execute("BEGIN IMMEDIATE")
+            entries = []
+            for row in con.execute("SELECT * FROM events WHERE need_id=? AND action='quick_judgment' ORDER BY event_id",
+                                   (nid,)):
+                new = json.loads(row["new_json"])
+                if new.get("batch_id") == batch_id:
+                    old = json.loads(row["old_json"]) if row["old_json"] else None
+                    entries.append((row["product_id"], old, new))
+            if not entries:
+                raise ConflictError("Действие не найдено.")
+            # Check every current revision before restoring any row.
+            for pid, old, new in entries:
+                current = self._current(con, nid, pid)
+                if not current or current["revision"] != new["revision"] or (old and old["label"] != "unjudged"):
+                    raise ConflictError("Оценки после этого действия уже изменены; отмена отклонена.")
+            for pid, old, new in entries:
+                values = {key: old[key] for key in ("label", "preference", "evidence_type", "rationale")} if old else {
+                    "label": "unjudged", "preference": "not_assessed", "evidence_type": "", "rationale": ""}
+                self._write_judgment(con, nid, pid, values, new["revision"], action="quick_undo", batch_id=batch_id)
+            return {"count": len(entries), "summary": self._summary(con, nid)}
 
     def _state(self, con, nid):
         rows = {r["product_id"]: dict(r) for r in con.execute("SELECT * FROM judgments WHERE need_id=?", (nid,))}

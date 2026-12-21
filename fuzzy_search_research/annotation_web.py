@@ -24,6 +24,21 @@ class Judgment(BaseModel):
     expected_revision: int = Field(ge=0)
 
 
+class BatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    product_id: str = Field(min_length=1, max_length=128)
+    expected_revision: int = Field(ge=0)
+
+
+class BatchJudgment(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    items: list[BatchItem] = Field(min_length=1, max_length=100)
+    label: Literal["relevant", "not_relevant", "unknown"]
+    preference: Literal["not_assessed", "met", "not_met", "unknown"] = "not_assessed"
+    evidence_type: Literal["catalog", "expert", "verified_external", "insufficient"]
+    rationale: str = Field(min_length=1, max_length=4000)
+
+
 class Review(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     state: Literal["in_progress", "pool_reviewed", "catalog_exhaustive"]
@@ -96,6 +111,14 @@ def create_app(ws: Workspace, store: AnnotationStore) -> FastAPI:
                    label: Literal["all", "relevant", "not_relevant", "unknown", "unjudged"] = "all",
                    offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
         return store.list_candidates(nid, mode, query, group, label, offset, limit)
+
+    @app.post("/api/needs/{nid}/quick-judgments")
+    def quick_judgments(nid: str, body: BatchJudgment):
+        return store.judge_many(nid, **body.model_dump())
+
+    @app.post("/api/needs/{nid}/quick-judgments/{batch_id}/undo")
+    def quick_undo(nid: str, batch_id: str):
+        return store.undo_batch(nid, batch_id)
 
     @app.put("/api/needs/{nid}/judgments/{pid}")
     def judgment(nid: str, pid: str, body: Judgment):

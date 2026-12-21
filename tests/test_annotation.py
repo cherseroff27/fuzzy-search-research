@@ -213,6 +213,98 @@ class StoreTests(Base):
         self.assertEqual(len(data["items"]),1)
 
 
+class QuickStoreTests(Base):
+    nid = "B2-P001"
+
+    def items(self, *ids, revision=0):
+        return [{"product_id": pid, "expected_revision": revision} for pid in ids]
+
+    def quick(self, items, label="not_relevant", pref="not_assessed",
+              evidence="catalog", rationale="Другой тип товара.", nid=None):
+        return self.store.judge_many(nid or self.nid, items, label, pref, evidence, rationale)
+
+    def test_batch_is_explicit_and_unselected_unchanged(self):
+        r=self.quick(self.items("p2","p3"))
+        self.assertEqual((r["count"],r["summary"]["not_relevant"],r["summary"]["unjudged"]),(2,2,1))
+        events=self.store.history(self.nid)
+        self.assertEqual(len(events),2)
+        self.assertEqual({e["action"] for e in events},{"quick_judgment"})
+        self.assertEqual({json.loads(e["new_json"])["batch_id"] for e in events},{r["batch_id"]})
+        self.assertEqual({e["product_id"] for e in events},{"p2","p3"})
+
+    def test_existing_judgment_protected_and_batch_atomic(self):
+        original=self.judge(pid="p2")
+        before=self.store.history(self.nid)
+        with self.assertRaises(ConflictError):
+            self.quick([*self.items("p1"),*self.items("p2",revision=1)])
+        self.assertEqual(self.store.summary(self.nid)["judged"],1)
+        self.assertEqual(self.store.history(self.nid),before)
+        rows=self.store.list_candidates(self.nid,"catalog","","","all",0,10)["items"]
+        self.assertEqual(next(x for x in rows if x["product"]["id"]=="p2")["judgment"],original)
+
+    def test_stale_revision_rolls_back_first_row(self):
+        self.judge(pid="p2",label="unjudged")
+        before=self.store.history(self.nid)
+        with self.assertRaises(ConflictError):self.quick(self.items("p1","p2"))
+        self.assertEqual(self.store.summary(self.nid)["judged"],0)
+        self.assertEqual(self.store.history(self.nid),before)
+
+    def test_duplicate_invalid_and_archived_rejected(self):
+        for entries in ([], self.items("p1","p1"), self.items("p1")*101):
+            with self.subTest(entries=len(entries)),self.assertRaises(ResearchError):self.quick(entries)
+        with self.assertRaises(KeyError):self.quick(self.items("p1","p4"))
+        self.assertEqual(self.store.summary(self.nid)["judged"],0)
+
+    def test_unknown_not_negative_or_confirmed_absence(self):
+        r=self.quick(self.items("p1","p2","p3"),label="unknown",evidence="insufficient")
+        self.assertEqual((r["summary"]["unknown"],r["summary"]["not_relevant"]),(3,0))
+        self.assertEqual(r["summary"]["outcome"],"not_established")
+
+    def test_batch_rejects_bad_evidence_preference_rationale(self):
+        for kwargs in ({"evidence":"insufficient"},{"rationale":" "},{"pref":"met"},{"label":"unjudged"}):
+            with self.subTest(kwargs=kwargs),self.assertRaises(ResearchError):self.quick(self.items("p1","p2"),**kwargs)
+        self.assertEqual(self.store.summary(self.nid)["judged"],0)
+
+    def test_undo_restores_unjudged_and_keeps_history(self):
+        self.judge(pid="p1",label="unjudged",rationale="Прежний комментарий")
+        r=self.quick([*self.items("p1",revision=1),*self.items("p2")])
+        undone=self.store.undo_batch(self.nid,r["batch_id"])
+        self.assertEqual((undone["count"],undone["summary"]["judged"]),(2,0))
+        rows=self.store.list_candidates(self.nid,"catalog","","","all",0,10)["items"]
+        old=next(x for x in rows if x["product"]["id"]=="p1")["judgment"]
+        self.assertEqual((old["label"],old["rationale"],old["revision"]),("unjudged","Прежний комментарий",3))
+        self.assertEqual(len([e for e in self.store.history(self.nid) if e["action"]=="quick_undo"]),2)
+        with self.assertRaises(ConflictError):self.store.undo_batch(self.nid,r["batch_id"])
+
+    def test_undo_conflict_atomic(self):
+        r=self.quick(self.items("p1","p2"))
+        self.judge(pid="p2",revision=1)
+        with self.assertRaises(ConflictError):self.store.undo_batch(self.nid,r["batch_id"])
+        self.assertEqual(self.store.summary(self.nid)["judged"],2)
+        self.assertEqual(self.store.summary(self.nid)["not_relevant"],1)
+
+    def test_undo_other_need_forbidden(self):
+        r=self.quick(self.items("p1"))
+        with self.assertRaises(ConflictError):self.store.undo_batch("B1B-P001",r["batch_id"])
+        self.assertEqual(self.store.summary(self.nid)["judged"],1)
+
+    def test_completed_review_invalidated_on_undo(self):
+        r=self.quick(self.items("p1","p2","p3"))
+        self.store.review(self.nid,"catalog_exhaustive","Все проверены.")
+        self.assertEqual(self.store.undo_batch(self.nid,r["batch_id"])["summary"]["review_state"],"in_progress")
+
+    def test_resume_legacy_judgments_and_export(self):
+        original=self.judge(pid="p1")
+        self.store=AnnotationStore(self.path,self.ws)
+        r=self.quick(self.items("p2","p3"))
+        self.store.undo_batch(self.nid,r["batch_id"])
+        with zipfile.ZipFile(io.BytesIO(self.store.export())) as z:
+            q=list(csv.DictReader(io.StringIO(z.read("qrels.csv").decode()),delimiter=";"))
+            self.assertEqual(len(q),1)
+            self.assertEqual((q[0]["product_id"],q[0]["label"],q[0]["revision"]),(original["product_id"],original["label"],"1"))
+
+
+
 class WebTests(Base):
     def setUp(self):
         super().setUp()
@@ -252,6 +344,35 @@ class WebTests(Base):
         r=self.client.get("/api/export")
         self.assertEqual(r.status_code,200)
         self.assertTrue(zipfile.is_zipfile(io.BytesIO(r.content)))
+
+
+    def test_quick_api_and_undo(self):
+        uri="/api/needs/B2-P001/quick-judgments"
+        body={"items":[{"product_id":"p1","expected_revision":0},{"product_id":"p2","expected_revision":0}],
+              "label":"unknown","evidence_type":"insufficient","rationale":"Нет подтверждения"}
+        self.assertEqual(self.client.post(uri,json=body).status_code,403)
+        self.assertEqual(self.client.post(uri,json=body,headers={**self.headers,"Origin":"http://bad.example"}).status_code,403)
+        response=self.client.post(uri,json=body,headers=self.headers)
+        self.assertEqual(response.status_code,200)
+        result=response.json()
+        self.assertEqual(result["summary"]["unknown"],2)
+        self.assertEqual(self.client.post(uri,json=body,headers=self.headers).status_code,409)
+        undo=uri+"/"+result["batch_id"]+"/undo"
+        self.assertEqual(self.client.post(undo).status_code,403)
+        self.assertEqual(self.client.post(undo,headers=self.headers).json()["summary"]["judged"],0)
+
+    def test_quick_api_schema_validation(self):
+        uri="/api/needs/B2-P001/quick-judgments"
+        body={"items":[{"product_id":"p1","expected_revision":"0"}],"label":"unknown",
+              "evidence_type":"insufficient","rationale":"Нет подтверждения"}
+        self.assertEqual(self.client.post(uri,json=body,headers=self.headers).status_code,422)
+        self.assertEqual(self.client.post(uri,json={**body,"items":[]},headers=self.headers).status_code,422)
+        self.assertEqual(self.store.summary("B2-P001")["judged"],0)
+
+    def test_quick_controls_present(self):
+        html=self.client.get("/").text
+        for control in ("select-page","batch-relevant","batch-not_relevant","batch-unknown","undo-quick","quick-reason","quick-unknown-reason","quick-evidence"):
+            self.assertIn('id="'+control+'"',html)
 
 
 if __name__=="__main__":

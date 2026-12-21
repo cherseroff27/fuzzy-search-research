@@ -44,13 +44,58 @@
         <form id="filters" class="filters">
           <label>Поиск<input id="search" type="search" maxlength="200" placeholder="Название, код, артикул, категория"></label>
           <label>Группа<select id="group"><option value="">Все группы</option></select></label>
-          <label>Метка<select id="label-filter"><option value="all">Все</option><option value="unjudged">Не проверены</option><option value="relevant">Релевантные</option><option value="not_relevant">Не подходят</option><option value="unknown">Неизвестно</option></select></label>
+          <label>Метка<select id="label-filter"><option value="all">Все</option><option value="unjudged" selected>Не проверены</option><option value="relevant">Релевантные</option><option value="not_relevant">Не подходят</option><option value="unknown">Неизвестно</option></select></label>
           <button type="submit">Найти</button>
         </form>
+        <section class="quick-panel" aria-label="Быстрая разметка">
+          <div class="row heading"><h3>Быстрая разметка</h3><button type="button" class="secondary" id="undo-quick" disabled>Отменить последнее (Ctrl+Z)</button></div>
+          <div class="quick-fields">
+            <label>Причина отрицательной оценки
+              <select id="quick-reason">
+                <option value="Другой вид товара.">Другой вид товара</option>
+                <option value="Не совпадает обязательная фасовка.">Фасовка / количество</option>
+                <option value="Не совпадает обязательный размер.">Размер / диаметр / длина</option>
+                <option value="Не совпадает обязательный объём или масса.">Объём / масса</option>
+                <option value="Не совпадает обязательный материал или состав.">Материал / состав</option>
+                <option value="Не совпадает обязательный производитель или марка.">Производитель / марка</option>
+                <option value="Идентифицирован другой конкретный товар.">Другой конкретный товар (known_item)</option>
+                <option value="">Своё обоснование</option>
+              </select>
+            </label>
+            <label>Причина неизвестности
+              <select id="quick-unknown-reason">
+                <option value="">Выберите признак или уточните</option>
+                <option value="Недостаточно сведений об обязательной фасовке или количестве.">Неизвестна фасовка / количество</option>
+                <option value="Недостаточно сведений об обязательном размере или совместимости.">Неизвестен размер / совместимость</option>
+                <option value="Недостаточно сведений об обязательной массе или объёме.">Неизвестна масса / объём</option>
+                <option value="Недостаточно сведений об обязательном составе или материале.">Неизвестен состав / материал</option>
+                <option value="Недостаточно сведений об обязательной марке или идентичности товара.">Неизвестна марка / идентичность</option>
+                <option value="Недостаточно сведений о другой обязательной характеристике.">Другой признак (уточнить)</option>
+              </select>
+            </label>
+            <label>Основание для 1 и 2<select id="quick-evidence"><option value="catalog">Данные снимка</option><option value="expert">Подтверждение эксперта</option><option value="verified_external">Внешний источник</option></select></label>
+            <label>Предпочтения для 1<select id="quick-pref"><option value="not_assessed">Не оценивались</option><option value="met">Подтверждены</option><option value="not_met">Не все соблюдены</option><option value="unknown">Неизвестно</option></select></label>
+          </div>
+          <label>Уточнение (общее для выбранных; обязательно для своего обоснования или внешнего источника)<input id="quick-note" maxlength="3000" placeholder="Например: 50 листов вместо 100; источник…" /></label>
+          <div class="quick-actions">
+            <button type="button" id="select-page" class="secondary">Выбрать непроверенные на странице</button>
+            <button type="button" id="clear-selection" class="secondary">Снять выбор</button>
+            <strong id="selection-count" aria-live="polite">Выбрано 0</strong>
+            <span class="quick-target" id="quick-target"></span>
+          </div>
+          <div class="quick-actions">
+            <button type="button" id="batch-relevant" class="quick-relevant">1 · Подходят</button>
+            <button type="button" id="batch-not_relevant" class="quick-negative">2 · Не подходят</button>
+            <button type="button" id="batch-unknown" class="quick-unknown">3 · Неизвестно</button>
+            <span class="muted">↑/↓ — строка; пробел — выбор. 1/2/3 оценивают выбранные, иначе активную строку.</span>
+          </div>
+          <p id="quick-message" role="status" aria-live="polite"></p>
+          <p class="muted quick-note">Оценка применяется только к явно выбранным непроверенным товарам. Неизвестно — недостаточно сведений. Релевантный — подтверждены все обязательные признаки; для known_item также идентичность товара. Существующие оценки меняются кнопкой «Изменить».</p>
+        </section>
         <div class="table-wrap">
-          <table><thead><tr><th>Товар</th><th>Группа и код</th><th>Оценка</th><th>Действие</th></tr></thead><tbody id="candidate-list"></tbody></table>
+          <table class="candidate-table"><thead><tr><th>Выбор</th><th>Товар</th><th>Группа и код</th><th>Оценка</th><th>Действие</th></tr></thead><tbody id="candidate-list"></tbody></table>
         </div>
-        <div class="row pagination"><button id="prev-page" class="secondary" type="button">Предыдущая</button><span id="page-info"></span><button id="next-page" class="secondary" type="button">Следующая</button></div>
+        <div class="row pagination"><button id="prev-page" class="secondary" type="button">Предыдущая</button><span id="page-info"></span><label class="page-size">На странице<select id="page-size"><option>25</option><option selected>50</option><option>100</option></select></label><button id="next-page" class="secondary" type="button">Следующая</button></div>
       </section>
       <section id="review-panel" class="panel" hidden>
         <h2>Завершение проверки потребности</h2>
