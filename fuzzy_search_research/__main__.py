@@ -9,7 +9,7 @@ from .profile import profile
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Этап 0: диагностика, снимок, анализ справочника")
+    parser = argparse.ArgumentParser(description="Исследование: каталог и локальная разметка")
     commands = parser.add_subparsers(dest="command", required=True)
     p = commands.add_parser("probe", help="Две небольшие диагностические GET-страницы")
     p.add_argument("--scope", choices=SCOPES, default="product")
@@ -21,6 +21,16 @@ def main():
     p = commands.add_parser("analyze", help="Локальная агрегированная статистика")
     p.add_argument("snapshot", type=Path, help="Путь к JSONL")
     p.add_argument("--output-dir", type=Path, default=Path("results"))
+    for name, help_text in (("annotate", "Локальный Annotation Tool"),
+                            ("annotation-export", "Экспорт разметки и истории в ZIP")):
+        p = commands.add_parser(name, help=help_text)
+        p.add_argument("snapshot", type=Path, help="Путь к зафиксированному JSONL")
+        p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
+        p.add_argument("--database", type=Path, default=None, help="По умолчанию annotations.sqlite3 в dataset")
+        if name == "annotate":
+            p.add_argument("--port", type=int, default=8765, choices=range(1024, 65536), metavar="1024..65535")
+        else:
+            p.add_argument("--output", type=Path, default=None, help="Новый ZIP; существующий файл не перезаписывается")
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -32,6 +42,31 @@ def main():
                 args.scope, args.output_dir, args.page_size)
             result = {"snapshot": str(data), "manifest": str(manifest),
                       "counts": info["counts"], "sha256": info["sha256"]}
+        elif args.command in ("annotate", "annotation-export"):
+            from .annotation_data import load_workspace
+            from .annotation_store import AnnotationStore
+            from .snapshot import utc_now
+            ws = load_workspace(args.snapshot, args.dataset)
+            database = args.database or (args.dataset / "annotations.sqlite3")
+            if args.command == "annotation-export" and not database.is_file():
+                raise ResearchError("База разметки не найдена. Сначала запустите annotate.")
+            store = AnnotationStore(database, ws)
+            if args.command == "annotate":
+                try:
+                    import uvicorn
+                    from .annotation_web import create_app
+                except ImportError:
+                    raise ResearchError('Установите зависимости: python -m pip install -e ".[test]"') from None
+                print(f"Локальная разметка: http://127.0.0.1:{args.port}", flush=True)
+                uvicorn.run(create_app(ws, store), host="127.0.0.1", port=args.port,
+                            proxy_headers=False, access_log=False)
+                return 0
+            path = args.output or args.dataset / ("annotation_" + utc_now().replace(":", "") + ".zip")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            data = store.export()
+            with path.open("xb") as f:
+                f.write(data)
+            result = {"export": str(path), "needs": len(ws.needs), "products": len(ws.products)}
         else:
             records, info = load_snapshot(args.snapshot)
             result = profile(records, info)

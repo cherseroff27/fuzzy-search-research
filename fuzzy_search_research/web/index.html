@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Разметка релевантности — Fuzzy Search Research</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div><h1>Разметка релевантности</h1><p id="catalog-info" class="muted">Загрузка локального снимка…</p></div>
+    <a class="button secondary" href="/api/export" download>Экспорт разметки ZIP</a>
+  </header>
+  <div id="notice" role="status" aria-live="polite"></div>
+  <main class="layout">
+    <aside class="sidebar">
+      <h2>Потребности</h2>
+      <p class="muted" id="progress"></p>
+      <progress id="progress-bar" value="0" max="1"></progress>
+      <label for="need-filter">Фильтр потребностей</label>
+      <input id="need-filter" type="search" placeholder="Номер, товар, источник">
+      <nav id="need-list" aria-label="Информационные потребности"></nav>
+    </aside>
+    <section class="workspace" aria-label="Рабочее пространство">
+      <section id="need-panel" class="panel" hidden>
+        <div class="row heading"><div><p id="need-id" class="eyebrow"></p><h2 id="need-title"></h2></div><div class="row"><button id="prev-need" class="secondary" type="button">Назад</button><button id="next-need" class="secondary" type="button">Далее</button></div></div>
+        <p id="role" class="muted"></p>
+        <div class="requirements">
+          <div><h3>Обязательные признаки</h3><p id="mandatory"></p></div>
+          <div><h3>Желательные признаки</h3><p id="preferences"></p></div>
+        </div>
+        <p id="need-notes" class="muted"></p>
+        <details><summary>Исходные формулировки запросов</summary><ul id="query-list"></ul></details>
+        <div id="stats" class="stats" aria-label="Ход разметки"></div>
+      </section>
+      <section id="candidate-panel" class="panel" hidden>
+        <div class="row heading"><h2>Товары-кандидаты</h2><span id="candidate-total" class="muted"></span></div>
+        <div class="tabs" role="group" aria-label="Область поиска">
+          <button type="button" class="tab active" id="pool-tab">Пул кандидатов</button>
+          <button type="button" class="tab" id="catalog-tab">Весь каталог</button>
+        </div>
+        <p class="hint" id="scope-hint">Пул — начальный список, а не эталон. Проверьте полноту через весь каталог.</p>
+        <form id="filters" class="filters">
+          <label>Поиск<input id="search" type="search" maxlength="200" placeholder="Название, код, артикул, категория"></label>
+          <label>Группа<select id="group"><option value="">Все группы</option></select></label>
+          <label>Метка<select id="label-filter"><option value="all">Все</option><option value="unjudged">Не проверены</option><option value="relevant">Релевантные</option><option value="not_relevant">Не подходят</option><option value="unknown">Неизвестно</option></select></label>
+          <button type="submit">Найти</button>
+        </form>
+        <div class="table-wrap">
+          <table><thead><tr><th>Товар</th><th>Группа и код</th><th>Оценка</th><th>Действие</th></tr></thead><tbody id="candidate-list"></tbody></table>
+        </div>
+        <div class="row pagination"><button id="prev-page" class="secondary" type="button">Предыдущая</button><span id="page-info"></span><button id="next-page" class="secondary" type="button">Следующая</button></div>
+      </section>
+      <section id="review-panel" class="panel" hidden>
+        <h2>Завершение проверки потребности</h2>
+        <p class="hint">Проверенный пул не означает просмотр всего каталога. Неизвестные свойства не считаются отрицательной оценкой.</p>
+        <form id="review-form">
+          <label>Состояние<select id="review-state"><option value="in_progress">В процессе</option><option value="pool_reviewed">Пул проверен</option><option value="catalog_exhaustive">Весь каталог просмотрен</option></select></label>
+          <label>Что проверено и почему выборка достаточна<textarea id="review-rationale" rows="3" maxlength="4000" required placeholder="Укажите категории, дополнительные поиски, ограничения."></textarea></label>
+          <button type="submit">Сохранить состояние</button>
+        </form>
+        <details id="history-details"><summary>История изменений (последние 100)</summary><div id="history"></div></details>
+      </section>
+    </section>
+  </main>
+  <dialog id="judge-dialog" aria-labelledby="judge-title">
+    <form id="judge-form">
+      <div class="row heading"><h2 id="judge-title">Оценка товара</h2><button id="close-judge" type="button" class="secondary">Закрыть</button></div>
+      <p id="judge-product" class="product-title"></p><p id="judge-info" class="muted"></p>
+      <p class="hint" id="judge-need"></p>
+      <fieldset><legend>Обязательные характеристики</legend>
+        <label class="choice"><input type="radio" name="judgment" value="relevant" required> Релевантный — подтверждены все</label>
+        <label class="choice"><input type="radio" name="judgment" value="not_relevant"> Нерелевантный — выявлено несоответствие</label>
+        <label class="choice"><input type="radio" name="judgment" value="unknown"> Неизвестно — недостаточно сведений</label>
+        <label class="choice"><input type="radio" name="judgment" value="unjudged"> Снять оценку / не проверен</label>
+      </fieldset>
+      <label>Желательные характеристики<select id="judge-pref"><option value="not_assessed">Не оценивались</option><option value="met">Подтверждены</option><option value="not_met">Не все соблюдены</option><option value="unknown">Неизвестно</option></select></label>
+      <label>Основание<select id="evidence"><option value="">Выберите основание</option><option value="catalog">Данные снимка</option><option value="expert">Подтверждение эксперта</option><option value="verified_external">Проверенный внешний источник</option><option value="insufficient">Недостаточно информации</option></select></label>
+      <label>Обоснование<textarea id="rationale" rows="3" maxlength="4000" placeholder="Какие требования подтверждены, не соблюдены или не проверяемы?"></textarea></label>
+      <p id="judge-error" class="error" role="alert"></p>
+      <div class="row heading"><button type="button" id="pin" class="secondary">Добавить в пул</button><button type="submit" id="save-judge">Сохранить оценку</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

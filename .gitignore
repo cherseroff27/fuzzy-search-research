@@ -13,3 +13,11 @@ data/benchmark/*
 !data/benchmark/.gitkeep
 results/*
 !results/.gitkeep
+
+# Локальные базы разметки, в том числе если явно выбран другой путь
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+build/
+dist/
