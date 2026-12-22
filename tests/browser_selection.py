@@ -3,6 +3,7 @@
 Run after installing playwright and its Chromium browser:
     python -m unittest discover -s tests -p browser_selection.py -v
 """
+import os
 import unittest
 
 from fastapi.testclient import TestClient
@@ -28,7 +29,7 @@ class SelectionBrowserTests(Base):
         self.errors=[]
         pw=sync_playwright().start()
         self.addCleanup(pw.stop)
-        browser=pw.chromium.launch()
+        browser=pw.chromium.launch(**({"executable_path": os.environ["PLAYWRIGHT_CHROMIUM_EXECUTABLE"]} if os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE") else {}))
         self.addCleanup(browser.close)
         self.page=browser.new_page(viewport={"width":1500,"height":1200})
         self.page.on("pageerror",lambda err:self.errors.append(str(err)))
@@ -108,6 +109,58 @@ class SelectionBrowserTests(Base):
         self.assertEqual(self.store.history("B1B-P001"),self.completed_history)
         self.assertEqual(self.writes,[])
         self.assertEqual(self.errors,[])
+
+
+
+class ComparisonBrowserTests(Base):
+    def test_comparison_modes_and_navigation_without_writes(self):
+        from pathlib import Path
+        from fuzzy_search_research.pilot_experiment import run_pilot
+        for pid in self.ws.pools["B2-P001"]:
+            self.judge(pid=pid, label="relevant" if pid=="p1" else "not_relevant")
+        self.store.review("B2-P001","pool_reviewed","Тест.")
+        archive=self.root/"export.zip";archive.write_bytes(self.store.export())
+        run=Path(run_pilot(self.ws,archive,["B1B-P001"],self.root/"results",1)["run"])
+        client=TestClient(create_app(self.ws,self.store,run,archive),base_url="http://127.0.0.1:8765")
+        self.addCleanup(client.close)
+        writes=[];errors=[]
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(**({"executable_path": os.environ["PLAYWRIGHT_CHROMIUM_EXECUTABLE"]} if os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE") else {}))
+            try:
+                page=browser.new_page(viewport={"width":1500,"height":1200})
+                page.on("pageerror",lambda err:errors.append(str(err)))
+                def route_request(route):
+                    req=route.request
+                    if req.method not in ("GET","HEAD"):writes.append(req.url)
+                    response=client.request(req.method, req.url, headers=req.headers, content=req.post_data_buffer)
+                    route.fulfill(status=response.status_code, headers=dict(response.headers), body=response.content)
+                page.route("http://127.0.0.1:8765/**",route_request)
+                page.goto("http://127.0.0.1:8765/")
+                page.get_by_role("link",name="Сравнение алгоритмов").click()
+                expect(page.locator("#comparison-title")).to_have_text("стакан 100")
+                expect(page.locator("#compare-head th")).to_have_count(4)
+                expect(page.locator("#compare-body .hit-relevant").first).to_be_visible()
+                page.locator("#select-all-methods").click()
+                expect(page.locator("#compare-head th")).to_have_count(8)
+                page.locator("#query-filter").fill("B2-P001")
+                expect(page.locator("#query-select option")).to_have_count(1)
+                expect(page.locator("#comparison-context")).to_contain_text("B2-P001")
+                page.locator("#live-tab").click()
+                page.locator("#live-query").fill("салфетка")
+                page.locator("#live-submit").click()
+                expect(page.locator("#comparison-title")).to_have_text("салфетка")
+                page.locator("#select-main-methods").click()
+                expect(page.locator("#compare-head th")).to_have_count(5)
+                expect(page.locator("#compare-head")).to_contain_text("Гибрид RRF")
+                expect(page.locator("#compare-body .status")).to_have_count(0)
+                page.locator("#show-scores").check()
+                expect(page.locator("#compare-body")).to_contain_text("Балл:")
+                page.get_by_role("link",name="Вернуться к разметке").click()
+                expect(page.locator("h1")).to_have_text("Разметка релевантности")
+                self.assertEqual(writes,[])
+                self.assertEqual(errors,[])
+            finally:
+                browser.close()
 
 
 if __name__=="__main__":

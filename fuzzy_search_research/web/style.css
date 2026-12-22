@@ -20,3 +20,29 @@
 .marquee-pending,.marquee-pending *{user-select:none;-webkit-user-select:none}
 #selection-marquee{position:fixed;z-index:10;pointer-events:none;border:1px solid #3777d4;background:#3777d426}
 .selection-hint{margin:8px 0}
+
+/* Read-only algorithm demonstration, separate from annotation. */
+.compare-layout{max-width:1800px;margin:auto;padding:20px;display:grid;gap:14px}
+.compare-controls{max-width:none}.compare-controls label{margin:8px 0}
+#frozen-controls{display:grid;grid-template-columns:minmax(180px,1fr) minmax(0,2fr);gap:8px 14px}
+#frozen-information,#need-description{grid-column:1/-1;margin:0}
+#need-description{background:var(--bg);border-radius:8px;padding:12px;overflow-wrap:anywhere}
+#compare-message{margin:0}
+.compare-method-options{display:flex;flex-wrap:wrap;gap:6px 15px;margin:12px 0}
+.compare-method-options label{font-size:13px;font-weight:500;cursor:pointer}
+.compare-method-actions{flex-wrap:wrap;margin:8px 0}
+.compare-scroll{border:1px solid var(--line);border-radius:8px}
+.comparison-table{min-width:100%;width:max-content;table-layout:fixed;border-collapse:separate;border-spacing:0}
+.comparison-table th,.comparison-table td{width:262px;min-width:262px;max-width:262px;border-right:1px solid var(--line);padding:11px;vertical-align:top;color:var(--text);font-weight:400}
+.comparison-table th{vertical-align:top;font-size:13px;background:#f8f9fb}
+.comparison-table th.compare-rank,.comparison-table td.compare-rank{min-width:65px;width:65px;max-width:65px;text-align:center;position:sticky;left:0;z-index:1;background:#f8f9fb;font-weight:650}
+.comparison-table td:last-child,.comparison-table th:last-child{border-right:none}
+.compare-method-name,.compare-product{font-weight:650;overflow-wrap:anywhere}
+.compare-product{margin-bottom:5px}
+.compare-hit.hit-relevant{background:#e2f5ee}
+.compare-hit.hit-not_relevant{background:#fdf2f3}
+.compare-hit.hit-unknown{background:#fff7e7}
+.compare-hit.hit-unjudged{background:#f6f7f9}
+.compare-hit .status{margin-top:5px}
+@media(min-width:1200px){.comparison-table th:not(.compare-rank),.comparison-table td:not(.compare-rank){width:310px;min-width:310px;max-width:310px}}
+@media(max-width:780px){.compare-layout{padding:10px}#frozen-controls{grid-template-columns:1fr}.comparison-table th,.comparison-table td{min-width:225px;width:225px;max-width:225px}.topbar .row{flex-wrap:wrap}}

@@ -24,11 +24,13 @@ def main():
     for name, help_text in (("annotate", "Локальный Annotation Tool"),
                             ("annotation-export", "Экспорт разметки и истории в ZIP")):
         p = commands.add_parser(name, help=help_text)
-        p.add_argument("snapshot", type=Path, help="Путь к зафиксированному JSONL")
+        p.add_argument("snapshot", type=Path, nargs="?" if name == "annotate" else None, help="Путь к зафиксированному JSONL")
         p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
         p.add_argument("--database", type=Path, default=None, help="По умолчанию annotations.sqlite3 в dataset")
         if name == "annotate":
             p.add_argument("--port", type=int, default=8765, choices=range(1024, 65536), metavar="1024..65535")
+            p.add_argument("--comparison-run", type=Path, help="Сохранённый пилотный запуск")
+            p.add_argument("--comparison-archive", type=Path, help="Экспорт экспертных меток этого пилота")
         else:
             p.add_argument("--output", type=Path, default=None, help="Новый ZIP; существующий файл не перезаписывается")
     p = commands.add_parser("annotation-inspect", help="Выборочная выгрузка оценок с названиями для аудита")
@@ -44,7 +46,7 @@ def main():
     p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
     p.add_argument("--database", type=Path, default=None)
     p.add_argument("--apply", action="store_true", help="Создать резервную копию и применить; иначе только проверка")
-    for name in ("pilot-run", "pilot-evaluate", "pilot-expand"):
+    for name in ("pilot-run", "pilot-evaluate", "pilot-expand", "pilot-hybrid"):
         p = commands.add_parser(name)
         if name != "pilot-run":
             p.add_argument("run", type=Path)
@@ -54,6 +56,7 @@ def main():
         p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
         if name == "pilot-run":
             p.add_argument("--exclude-need", action="append", default=[])
+        if name in ("pilot-run", "pilot-hybrid"):
             p.add_argument("--output-dir", type=Path, default=Path("results"))
             p.add_argument("--repeats", type=int, default=3)
         if name == "pilot-expand":
@@ -104,7 +107,7 @@ def main():
                     result["export"] = str(path)
                 except (ResearchError, OSError, sqlite3.Error) as exc:
                     result["export_warning"] = "Исправления сохранены, но экспорт не создан: " + str(exc)
-        elif args.command in ("pilot-run", "pilot-evaluate", "pilot-expand"):
+        elif args.command in ("pilot-run", "pilot-evaluate", "pilot-expand", "pilot-hybrid"):
             from .annotation_audit import find_snapshot
             from .annotation_data import load_workspace
             try:
@@ -116,13 +119,17 @@ def main():
                 result = run_pilot(ws, args.archive, args.exclude_need, args.output_dir, args.repeats)
             elif args.command == "pilot-evaluate":
                 result = reevaluate(ws, args.run, args.archive)
+            elif args.command == "pilot-hybrid":
+                from .hybrid_experiment import run_hybrid_pilot
+                result = run_hybrid_pilot(ws, args.run, args.archive, args.output_dir, args.repeats)
             else:
                 result = expand(ws, args.run, args.database or args.dataset / "annotations.sqlite3", args.apply)
         elif args.command in ("annotate", "annotation-export"):
             from .annotation_data import load_workspace
             from .annotation_store import AnnotationStore
             from .snapshot import utc_now
-            ws = load_workspace(args.snapshot, args.dataset)
+            from .annotation_audit import find_snapshot
+            ws = load_workspace(args.snapshot or find_snapshot(args.dataset), args.dataset)
             database = args.database or (args.dataset / "annotations.sqlite3")
             if args.command == "annotation-export" and not database.is_file():
                 raise ResearchError("База разметки не найдена. Сначала запустите annotate.")
@@ -134,7 +141,7 @@ def main():
                 except ImportError:
                     raise ResearchError('Установите зависимости: python -m pip install -e ".[test]"') from None
                 print(f"Локальная разметка: http://127.0.0.1:{args.port}", flush=True)
-                uvicorn.run(create_app(ws, store), host="127.0.0.1", port=args.port,
+                uvicorn.run(create_app(ws, store, args.comparison_run, args.comparison_archive), host="127.0.0.1", port=args.port,
                             proxy_headers=False, access_log=False)
                 return 0
             path = args.output or args.dataset / ("annotation_" + utc_now().replace(":", "") + ".zip")

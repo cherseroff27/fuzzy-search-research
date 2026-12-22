@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сравнение алгоритмов — Fuzzy Search Research</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/compare.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div><h1>Сравнение алгоритмов</h1><p id="compare-info" class="muted">Загрузка локального снимка…</p></div>
+    <a class="button secondary" href="/">Вернуться к разметке</a>
+  </header>
+  <main class="compare-layout">
+    <section class="panel compare-controls" aria-label="Выбор запроса">
+      <div class="tabs" role="group" aria-label="Режим сравнения">
+        <button id="frozen-tab" class="tab active" type="button" aria-pressed="true" disabled>Сохранённый эксперимент</button>
+        <button id="live-tab" class="tab" type="button" aria-pressed="false" disabled>Новый запрос</button>
+      </div>
+      <p class="hint" id="compare-hint">Сравнение доступно только для просмотра и не изменяет оценки.</p>
+      <section id="frozen-controls">
+        <label>Найти запрос<input id="query-filter" type="search" placeholder="Например, имбирь или B2-P016"></label>
+        <label>Запрос эксперимента<select id="query-select" size="1"></select></label>
+        <p id="frozen-information" class="muted"></p>
+        <p id="need-description" hidden></p>
+      </section>
+      <form id="live-controls" hidden>
+        <label>Новый поисковый запрос<input id="live-query" maxlength="200" required placeholder="Например, булка для бургера 125 мм"></label>
+        <button type="submit" id="live-submit">Сравнить выдачи</button>
+      </form>
+      <p id="compare-message" role="status" aria-live="polite"></p>
+    </section>
+    <section class="panel" id="comparison-results" hidden>
+      <div class="row heading">
+        <div><h2 id="comparison-title"></h2><p id="comparison-context" class="muted"></p></div>
+        <label class="choice"><input type="checkbox" id="show-scores"> Баллы методов</label>
+      </div>
+      <div class="row compare-method-actions">
+        <strong>Алгоритмы</strong><button class="secondary" id="select-all-methods" type="button">Все</button><button class="secondary" id="select-main-methods" type="button">Основные</button>
+      </div>
+      <div id="method-options" class="compare-method-options"></div>
+      <p id="result-legend" class="muted"></p>
+      <div class="table-wrap compare-scroll">
+        <table class="comparison-table"><thead id="compare-head"></thead><tbody id="compare-body"></tbody></table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

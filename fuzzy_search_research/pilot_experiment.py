@@ -151,13 +151,13 @@ def query_metrics(ranking, labels):
     return out
 
 
-def evaluate(ws, rankings, labels, ids, positive):
+def evaluate(ws, rankings, labels, ids, positive, methods=METHODS):
     queries = query_index(ws)
     cohorts = {"all": ids, "initial_positive": positive}
     cohorts.update({src: [qid for qid in ids if queries[qid]["query_source"] == src]
                     for src in ("B2", "B1a", "B1b")})
     report = {}
-    for method in METHODS:
+    for method in methods:
         rows = {qid: query_metrics([hit["product_id"] for hit in rankings[method][qid]],
                                    labels[queries[qid]["need_id"]]) for qid in ids}
         groups = {}

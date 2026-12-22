@@ -45,7 +45,7 @@ class Review(BaseModel):
     rationale: str = Field(min_length=1, max_length=4000)
 
 
-def create_app(ws: Workspace, store: AnnotationStore) -> FastAPI:
+def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, comparison_archive=None) -> FastAPI:
     app = FastAPI(title="Fuzzy Search Research — Annotation", version=__version__,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -79,6 +79,45 @@ def create_app(ws: Workspace, store: AnnotationStore) -> FastAPI:
     @app.get("/")
     def index():
         return FileResponse(ASSETS / "index.html", media_type="text/html")
+
+    # Separate GET-only demonstration. The annotation page/API never expose rankings.
+    comparison = None
+    if comparison_run is not None or comparison_archive is not None:
+        try:
+            from .comparison import Comparison
+        except ImportError:
+            raise ResearchError('Установите зависимости: python -m pip install -e ".[experiment]"') from None
+        comparison = Comparison(ws, comparison_run, comparison_archive)
+
+    def get_comparison():
+        nonlocal comparison
+        if comparison is None:
+            try:
+                from .comparison import Comparison
+            except ImportError:
+                raise ResearchError('Установите зависимости: python -m pip install -e ".[experiment]"') from None
+            comparison = Comparison(ws)
+        return comparison
+
+    @app.get("/compare")
+    def compare_page():
+        return FileResponse(ASSETS / "compare.html", media_type="text/html")
+
+    @app.get("/compare.js")
+    def compare_js():
+        return FileResponse(ASSETS / "compare.js", media_type="application/javascript")
+
+    @app.get("/api/compare")
+    def compare_overview():
+        return get_comparison().overview()
+
+    @app.get("/api/compare/frozen/{qid}")
+    def compare_frozen(qid: str):
+        return get_comparison().frozen(qid)
+
+    @app.get("/api/compare/live")
+    def compare_live(q: str = Query(min_length=1, max_length=200)):
+        return get_comparison().live(q)
 
     @app.get("/app.js")
     def js():
