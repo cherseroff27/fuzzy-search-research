@@ -49,17 +49,33 @@ class ReadOnlyClient:
     def page(self, scope: str, archived: bool, limit: int = 100, offset: int = 0):
         if scope not in SCOPES or not 1 <= limit <= 1000 or offset < 0:
             raise ResearchError("Недопустимые параметры запроса.")
-        query = urlencode({"limit": limit, "offset": offset,
-                           "filter": f"archived={str(archived).lower()}"})
+        params = {"limit": limit, "offset": offset,
+                  "filter": f"archived={str(archived).lower()}"}
+        extra = {"X-Lognex-Remap-Beta-Feature": "assortmentWithoutStock"} if scope == "assortment" else {}
+        return self._get_page(f"/entity/{scope}", params, extra)
+
+    def profit_page(self, start, end, limit=100, offset=0):
+        """Fixed read-only report endpoint; no raw response is saved."""
+        from datetime import date, datetime, timedelta, timezone
+        from email.utils import format_datetime
+        if not (type(start) is date and type(end) is date and start <= end
+                and 1 <= limit <= 1000 and offset >= 0):
+            raise ResearchError("Недопустимый период или страница отчёта продаж.")
+        return self._get_page("/report/profit/byproduct", {
+            "momentFrom": f"{start.isoformat()} 00:00:00",
+            "momentTo": f"{end.isoformat()} 23:59:59",
+            "limit": limit, "offset": offset,
+        }, {"X-Lognex-Accept-Timezone": format_datetime(datetime.now(timezone(timedelta(hours=3))))})
+
+    def _get_page(self, path, params, extra):
         headers = {
             "Authorization": f"Bearer {self._token}",
             "Accept": "application/json;charset=utf-8",
             "Accept-Encoding": "gzip",
-            "User-Agent": "fuzzy-search-research/0.1.0",
+            "User-Agent": "fuzzy-search-research",
+            **extra,
         }
-        if scope == "assortment":
-            headers["X-Lognex-Remap-Beta-Feature"] = "assortmentWithoutStock"
-        req = Request(f"{BASE}/entity/{scope}?{query}", headers=headers, method="GET")
+        req = Request(f"{BASE}{path}?{urlencode(params)}", headers=headers, method="GET")
         for attempt in range(self.retries + 1):
             try:
                 with self._opener.open(req, timeout=self.timeout) as response:

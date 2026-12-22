@@ -68,6 +68,14 @@ def main():
     p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
     p.add_argument("--exclude-need", action="append", default=[])
     p.add_argument("--output-dir", type=Path, default=Path("data/benchmark/validation_seed_v1"))
+    p = commands.add_parser("validation-sales-sample", help="Отбор опорных товаров по отчётам продаж")
+    p.add_argument("archive", type=Path)
+    p.add_argument("--through", required=True, help="Последний завершённый день 90-дневного периода, YYYY-MM-DD")
+    p.add_argument("--snapshot", type=Path)
+    p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
+    p.add_argument("--exclude-need", action="append", default=[])
+    p.add_argument("--exclude-root", action="append", default=[])
+    p.add_argument("--output-dir", type=Path, default=Path("data/benchmark/validation_sales_seed_v1"))
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -113,6 +121,33 @@ def main():
                     result["export"] = str(path)
                 except (ResearchError, OSError, sqlite3.Error) as exc:
                     result["export_warning"] = "Исправления сохранены, но экспорт не создан: " + str(exc)
+        elif args.command == "validation-sales-sample":
+            from datetime import date, datetime, timedelta, timezone
+            from .annotation_audit import find_snapshot
+            from .annotation_data import load_workspace
+            try:
+                from .validation_sales import sample_sales
+            except ImportError:
+                raise ResearchError('Установите зависимости: python -m pip install -e ".[test,experiment]"') from None
+            try:
+                through = date.fromisoformat(args.through)
+            except ValueError:
+                raise ResearchError("Дата --through должна иметь формат YYYY-MM-DD.") from None
+            snapshot = args.snapshot or find_snapshot(args.dataset)
+            ws = load_workspace(snapshot, args.dataset)
+            # Do not let sales after the frozen catalogue influence the holdout.
+            try:
+                info = json.loads(snapshot.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+                started = datetime.fromisoformat(info["started_utc"])
+                if started.tzinfo is None:
+                    raise ValueError()
+                snapshot_day = started.astimezone(timezone(timedelta(hours=3))).date()
+            except (ValueError, KeyError, TypeError):
+                raise ResearchError("Не удалось установить дату зафиксированного снимка.") from None
+            if through >= snapshot_day:
+                raise ResearchError("Период продаж должен завершиться до московской даты снимка.")
+            result = sample_sales(ws, args.archive, args.exclude_need, args.output_dir,
+                                  ReadOnlyClient(token_from_environment()), through, args.exclude_root)
         elif args.command == "validation-sample":
             from .annotation_audit import find_snapshot
             from .annotation_data import load_workspace
