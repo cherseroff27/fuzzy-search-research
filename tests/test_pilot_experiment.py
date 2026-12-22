@@ -9,7 +9,7 @@ import zipfile
 from test_annotation import Base
 from fuzzy_search_research.client import ResearchError
 from fuzzy_search_research.pilot_experiment import (additions, eligible, expand, load_export,
-    load_run, query_metrics, reevaluate, run_pilot)
+    load_run, query_metrics, reevaluate, run_pilot, evaluate)
 from fuzzy_search_research.search import METHODS, Ranker, normalize_name, prepare_documents
 
 
@@ -87,6 +87,35 @@ class WorkflowTests(Base):
         report = run_pilot(self.ws, archive, self.excluded, self.root/"results", repeats=2)
         return archive, Path(report["run"]), report
 
+    def test_aggregate_bounds_all_cohorts(self):
+        # Paired B1a/B2 queries count once at need level and twice at query level.
+        ids = ["B1A-P001", "B2-P001", "B1B-P001"]
+        labels = {self.nid: {"p1": "relevant", "p2": "not_relevant"},
+                  "B1B-P001": {}}
+        ranks = {method: {
+            ids[0]: [{"product_id": "p1"}],
+            ids[1]: [{"product_id": "p2"}, {"product_id": "p1"}],
+            ids[2]: [{"product_id": "p3"}]
+        } for method in METHODS}
+        report = evaluate(self.ws, ranks, labels, ids, ids[:2])
+        for method in METHODS:
+            groups = report[method]
+            for group in groups.values():
+                for k in (1, 5, 10):
+                    for metric in ("hit", "precision"):
+                        for bound in ("lower", "upper"):
+                            self.assertIn(f"{metric}@{k}_{bound}", group)
+                self.assertIn("mrr@10_lower", group)
+                self.assertIn("mrr@10_upper", group)
+            a = groups["all"]
+            self.assertAlmostEqual(a["mrr@10_lower"], .5)
+            self.assertAlmostEqual(a["mrr@10_upper"], 5/6)
+            self.assertAlmostEqual(a["need_macro_mrr@10_lower"], .375)
+            self.assertAlmostEqual(a["hit@1_lower"], 1/3)
+            self.assertAlmostEqual(a["hit@1_upper"], 2/3)
+            self.assertAlmostEqual(a["precision@5_lower"], 2/15)
+            self.assertAlmostEqual(groups["initial_positive"]["mrr@10_lower"], .75)
+
     def test_export_and_eligibility(self):
         archive = self.setup_archive()
         labels, states, _ = load_export(self.ws, archive)
@@ -139,6 +168,10 @@ class WorkflowTests(Base):
         data = json.loads(Path(final["evaluation"]).read_text())
         self.assertEqual(data["metrics"]["levenshtein"]["initial_positive"]["queries"], 2)
         self.assertEqual(data["metrics"]["levenshtein"]["all"]["definite_coverage"], 1)
+        self.assertEqual(data["metrics"]["substring"]["all"]["hit@1_lower"], 1)
+        self.assertEqual(data["metrics"]["substring"]["all"]["hit@1_upper"], 1)
+        self.assertIn("evaluation_software_version", data)
+        self.assertIn("evaluation_git", data)
 
     def test_rankings_tamper(self):
         _, run, _ = self.start()

@@ -91,3 +91,7 @@ python -m fuzzy_search_research pilot-evaluate "results/ИМЯ_ЗАПУСКА" "
 - Robertson S., Zaragoza H. The Probabilistic Relevance Framework: BM25 and Beyond. Foundations and Trends in Information Retrieval, 2009. DOI: 10.1561/1500000019.
 - Manning C. D., Raghavan P., Schütze H. Introduction to Information Retrieval. Cambridge University Press, 2008. https://nlp.stanford.edu/IR-book/ (векторная модель, TF-IDF, оценка поиска).
 - Buckley C., Voorhees E. M. Retrieval Evaluation with Incomplete Information. SIGIR 2004. DOI: 10.1145/1008992.1009000 (неполная разметка; описанные выше границы не отождествляются с bpref).
+
+## Исправление отчёта v0.3.1
+
+Обнаружен дефект v0.3.0: агрегатор перебирал ключи словаря запросов вместо ключей метрик. Поэтому `metrics.json` не включал query-macro Hit/Precision/MRR с границами; need-macro MRR, Recall_known, покрытие, численность, ранжирование, задержки и объединение пар не были затронуты. Исправлен перебор, добавлен регрессионный тест агрегатов для всех когорт и явная версия ПО оценки в `evaluation_*.json`. Алгоритмы, параметры, данные, SQLite и сохранённая выдача не меняются. Запуски v0.3.0 совместимы: после обновления выполнить `pilot-evaluate` с исходным ZIP и прежним каталогом запуска, получив отдельный новый отчёт, не изменяя исходные файлы или манифест.

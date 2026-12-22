@@ -170,7 +170,7 @@ def evaluate(ws, rankings, labels, ids, positive):
             returned = sum(r["returned"] for r in subset)
             recall = [r["recall_known@10"] for r in subset if r["recall_known@10"] is not None]
             metrics = {key: statistics.mean(r[key] for r in subset) if n else None
-                       for key in next(iter(rows)) if key.endswith(("_lower", "_upper"))}
+                       for key in next(iter(rows.values())) if key.endswith(("_lower", "_upper"))}
             groups[name] = {"queries": n, "needs": len(by_need), "returned": returned,
                             "unjudged": sum(r["unjudged"] for r in subset),
                             "unknown": sum(r["unknown"] for r in subset),
@@ -300,7 +300,8 @@ def reevaluate(ws, run, archive):
     m, ranks, _ = load_run(ws, run)
     labels, states, archive_hash = load_export(ws, archive)
     qs = query_index(ws)
-    result = {"stage": "pilot", "annotation_sha256": archive_hash,
+    result = {"stage": "pilot", "evaluation_software_version": __version__,
+              "evaluation_git": git_version(), "annotation_sha256": archive_hash,
               "run_manifest_sha256": sha256(run/"manifest.json"),
               "incomplete_needs": sorted({qs[qid]["need_id"] for qid in m["queries"]
                                           if states[qs[qid]["need_id"]] == "in_progress"}),
