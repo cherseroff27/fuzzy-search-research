@@ -2,7 +2,6 @@
 from contextlib import redirect_stdout
 import io
 import json
-import sqlite3
 from unittest.mock import patch
 
 from fuzzy_search_research.annotation_audit import find_snapshot, inspect_judgments, write_inspection
@@ -39,7 +38,7 @@ class InspectionTests(Base):
         self.assertFalse(missing.exists())
 
     def test_wrong_fingerprint_rejected(self):
-        with sqlite3.connect(self.path) as con:
+        with self.store.connect() as con:
             con.execute("UPDATE metadata SET value='wrong' WHERE key='fingerprint'")
         with self.assertRaises(ResearchError):
             inspect_judgments(self.ws, self.path, ["B2-P001"], [])
