@@ -129,10 +129,10 @@ class SalesTests(Base):
         result = sample_sales(self.ws, archive, ["B1B-P001"], dest, fake, END)
         self.assertFalse(result["enough_for_target"])
         self.assertEqual(result["candidates"],2)
-        preview = json.loads((dest/"candidate_preview.json").read_text())
+        preview = json.loads((dest/"candidate_preview.json").read_text(encoding="utf-8"))
         self.assertEqual(set(preview["anchors"][0]), {"anchor_id","name","group"})
-        self.assertNotIn("1000",(dest/"candidate_preview.json").read_text())
-        manifest = json.loads((dest/"anchor_manifest.json").read_text())
+        self.assertNotIn("1000",(dest/"candidate_preview.json").read_text(encoding="utf-8"))
+        manifest = json.loads((dest/"anchor_manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(set(manifest["anchor_product_ids"].values()),{"p2","p3"})
         self.assertEqual(before,archive.read_bytes())
         with self.assertRaises(ResearchError):

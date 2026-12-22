@@ -44,9 +44,9 @@ class ValidationSampleTests(Base):
             self.assertEqual(result["candidates"], 1)
             self.assertFalse(result["search_performed"])
             self.assertFalse(result["judgments_modified"])
-            preview = json.loads((dest/"candidate_preview.json").read_text())
+            preview = json.loads((dest/"candidate_preview.json").read_text(encoding="utf-8"))
             self.assertEqual(set(preview["anchors"][0]), {"anchor_id", "name", "group"})
-            manifest = json.loads((dest/"anchor_manifest.json").read_text())
+            manifest = json.loads((dest/"anchor_manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["anchor_product_ids"], {"A001": "p3"})
             self.assertEqual(manifest["pilot_annotation_sha256"], hashlib.sha256(before).hexdigest())
             self.assertEqual(manifest["candidate_preview"]["sha256"],

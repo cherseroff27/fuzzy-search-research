@@ -21,3 +21,8 @@ results/*
 *.db-*
 build/
 dist/
+
+# Private archives assembled for offline review
+validation_run_for_audit*.zip
+validation_annotations*.zip
+pilot_annotations*.zip
