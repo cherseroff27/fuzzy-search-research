@@ -31,6 +31,13 @@ def main():
             p.add_argument("--port", type=int, default=8765, choices=range(1024, 65536), metavar="1024..65535")
         else:
             p.add_argument("--output", type=Path, default=None, help="Новый ZIP; существующий файл не перезаписывается")
+    p = commands.add_parser("annotation-inspect", help="Выборочная выгрузка оценок с названиями для аудита")
+    p.add_argument("snapshot", type=Path, nargs="?", help="JSONL; по умолчанию поиск по SHA-256 пилота")
+    p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
+    p.add_argument("--database", type=Path, default=None)
+    p.add_argument("--needs", nargs="+", default=[], metavar="NEED_ID")
+    p.add_argument("--pair", action="append", default=[], metavar="NEED_ID:PRODUCT_ID")
+    p.add_argument("--output", type=Path, default=None, help="Новый JSON; не перезаписывается")
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -42,6 +49,18 @@ def main():
                 args.scope, args.output_dir, args.page_size)
             result = {"snapshot": str(data), "manifest": str(manifest),
                       "counts": info["counts"], "sha256": info["sha256"]}
+        elif args.command == "annotation-inspect":
+            from .annotation_audit import find_snapshot, inspect_judgments, write_inspection
+            from .annotation_data import load_workspace
+            from .snapshot import utc_now
+            snapshot = args.snapshot or find_snapshot(args.dataset)
+            ws = load_workspace(snapshot, args.dataset)
+            database = args.database or args.dataset / "annotations.sqlite3"
+            report = inspect_judgments(ws, database, args.needs, args.pair)
+            path = args.output or args.dataset / ("audit_inspection_" + utc_now().replace(":", "") + ".json")
+            write_inspection(report, path)
+            result = {"inspection": str(path), "needs": len(report["needs"]),
+                      "rows": len(report["rows"]), "database_modified": False}
         elif args.command in ("annotate", "annotation-export"):
             from .annotation_data import load_workspace
             from .annotation_store import AnnotationStore
