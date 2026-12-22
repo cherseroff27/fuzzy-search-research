@@ -66,6 +66,8 @@ class Workspace:
     fingerprint: str
     pools: dict[str, frozenset[str]]
     groups: tuple[str, ...]
+    stage: str = "pilot"
+    pool_version: str = POOL_VERSION
 
     def product_order(self, pid: str):
         row = self.products[pid]
@@ -73,6 +75,8 @@ class Workspace:
 
     def candidates(self, need_id: str, mode: str, manual: set[str], query: str = "",
                    group: str = "") -> list[str]:
+        if self.stage == "validation" and mode != "pool":
+            raise ResearchError("Независимая разметка ограничена зафиксированным пулом.")
         if mode not in ("pool", "catalog"):
             raise ResearchError("Неизвестный режим подбора.")
         ids = (self.pools[need_id] | manual) if mode == "pool" else self.products.keys()

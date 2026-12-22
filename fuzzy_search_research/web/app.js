@@ -35,6 +35,7 @@ function applySummary(summary){
 function drawStats(){
   const s=state.need.summary;
   $("stats").replaceChildren();
+  $("finish-validation").disabled=s.pool_judged!==s.pool_size||s.pool_size===0;
   for(const [name,value] of [["Проверено в пуле",s.pool_judged+"/"+s.pool_size],["Релевантных",s.relevant],["Неизвестно",s.unknown],["Просмотрено в каталоге",s.judged+"/"+s.catalog_size]]){
     const c=el("div",undefined,"stat");c.append(el("strong",String(value)),el("span",name));$("stats").append(c);
   }
@@ -243,7 +244,7 @@ async function loadCandidates(){
   finishMarquee(true);
   const request=++state.request,nid=state.nid;state.loading=true;state.checked.clear();state.items=[];
   $("pool-tab").classList.toggle("active",state.mode==="pool");$("catalog-tab").classList.toggle("active",state.mode==="catalog");
-  $("scope-hint").textContent=state.mode==="pool"?"Пул — начальный список, а не эталон. Проверьте полноту через весь каталог.":"Поиск по всему неархивному каталогу. Можно добавить товар в пул или оценить сразу.";
+  $("scope-hint").textContent=state.overview.stage==="validation"?"Фиксированный объединённый пул без рангов и источников.":state.mode==="pool"?"Пул — начальный список, а не эталон. Проверьте полноту через весь каталог.":"Поиск по всему неархивному каталогу. Можно добавить товар в пул или оценить сразу.";
   const params=new URLSearchParams({mode:state.mode,query:$("search").value,group:$("group").value,label:$("label-filter").value,offset:state.offset,limit:state.limit});
   $("candidate-list").replaceChildren();$("candidate-total").textContent="Загрузка…";syncQuick();
   try{
@@ -259,7 +260,7 @@ async function loadCandidates(){
     $("candidate-total").textContent=data.total+" позиций";
     if(!data.total&&state.mode==="pool"&&$("label-filter").value==="unjudged"&&
        state.need.summary.pool_size>0&&state.need.summary.pool_judged===state.need.summary.pool_size)
-      $("scope-hint").textContent="Все позиции текущего пула оценены. Проверьте полноту во всём каталоге и сохраните состояние проверки.";
+      $("scope-hint").textContent=state.overview.stage==="validation"?"Все позиции оценены. Завершите пул и переходите дальше.":"Все позиции текущего пула оценены. Проверьте полноту во всём каталоге и сохраните состояние проверки.";
     $("page-info").textContent=data.total?(state.offset+1)+"–"+Math.min(state.offset+state.limit,data.total)+" из "+data.total:"Нет совпадений";
     $("candidate-list").replaceChildren(...data.items.map(makeCandidateRow));
   }finally{if(request===state.request){state.loading=false;syncQuick();}}
@@ -382,8 +383,23 @@ $("catalog-tab").addEventListener("click",()=>{state.mode="catalog";state.offset
 $("prev-page").addEventListener("click",()=>{state.offset=Math.max(0,state.offset-state.limit);state.activeId=null;state.activeIndex=0;runCandidates();});
 $("next-page").addEventListener("click",()=>{state.offset+=state.limit;state.activeId=null;state.activeIndex=0;runCandidates();});
 for(const [id,delta] of [["prev-need",-1],["next-need",1]])$(id).addEventListener("click",()=>{const i=state.overview.needs.findIndex(n=>n.need_id===state.nid);const next=state.overview.needs[i+delta];if(next)choose(next.need_id).catch(e=>notice(e.message,true));});
+$("finish-validation").addEventListener("click",async ()=>{
+  if(state.overview?.stage!=="validation"||state.busy||state.loading||!state.need)return;
+  const nid=state.nid,s=state.need.summary;if(!s.pool_size||s.pool_judged!==s.pool_size)return;
+  const btn=$("finish-validation");btn.disabled=true;state.busy=true;
+  try{
+    const updated=await api(needPath(nid)+"/review",{method:"PUT",body:JSON.stringify({state:"pool_reviewed",rationale:"Все позиции фиксированного объединённого пула проверены."})});
+    applySummary(updated);$("review-state").value=updated.review_state;$("review-rationale").value=updated.review_rationale;
+    const next=state.overview.needs.find(n=>n.review_state==="in_progress");
+    state.busy=false;if(next)await choose(next.need_id);else notice("Все потребности проверены. Экспортируйте ZIP.");
+  }catch(e){notice(e.message,true);}finally{state.busy=false;if(state.need)drawStats();}
+});
 async function init(){
   state.overview=await api("/api/overview");
+  if(state.overview.stage==="validation"){
+    $("compare-link").hidden=true;$("catalog-tab").hidden=true;$("pin").hidden=true;
+    $("review-state").querySelector('option[value="catalog_exhaustive"]').hidden=true;$("finish-validation").hidden=false;
+  }
   $("catalog-info").textContent=state.overview.products+" товаров · "+state.overview.queries+" запросов · локальный снимок";
   for(const name of state.overview.groups){const o=el("option",name);o.value=name;$("group").append(o);}
   const first=state.overview.needs.find(n=>n.review_state==="in_progress")||state.overview.needs[0];

@@ -76,6 +76,20 @@ def main():
     p.add_argument("--exclude-need", action="append", default=[])
     p.add_argument("--exclude-root", action="append", default=[])
     p.add_argument("--output-dir", type=Path, default=Path("data/benchmark/validation_sales_seed_v1"))
+    p = commands.add_parser("validation-prepare", help="Заморозить сценарии и построить независимый пул")
+    p.add_argument("scenarios", type=Path)
+    p.add_argument("pilot_archive", type=Path)
+    p.add_argument("--seed-dir", type=Path, default=Path("data/benchmark/validation_sales_seed_v1"))
+    p.add_argument("--output-dir", type=Path, default=Path("data/benchmark/validation_v1"))
+    p.add_argument("--confirm-reviewed", action="store_true")
+    for name in ("validation-annotate", "validation-evaluate"):
+        p = commands.add_parser(name)
+        p.add_argument("--run", type=Path, default=Path("data/benchmark/validation_v1"))
+        if name == "validation-annotate":
+            p.add_argument("--port", type=int, default=8765, choices=range(1024,65536), metavar="1024..65535")
+        else:
+            p.add_argument("archive", type=Path)
+            p.add_argument("--output-dir", type=Path, default=Path("results"))
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -121,6 +135,26 @@ def main():
                     result["export"] = str(path)
                 except (ResearchError, OSError, sqlite3.Error) as exc:
                     result["export_warning"] = "Исправления сохранены, но экспорт не создан: " + str(exc)
+        elif args.command in ("validation-prepare", "validation-annotate", "validation-evaluate"):
+            from .annotation_audit import find_snapshot
+            from .annotation_data import load_workspace
+            from .annotation_store import AnnotationStore
+            from .validation_experiment import prepare, load_validation, evaluate_validation
+            dataset=Path("data/benchmark/pilot_v1")
+            pilot=load_workspace(find_snapshot(dataset),dataset)
+            if args.command=="validation-prepare":
+                result=prepare(pilot,args.pilot_archive,args.seed_dir,args.scenarios,args.output_dir,
+                               confirmed=args.confirm_reviewed)
+            elif args.command=="validation-annotate":
+                import uvicorn
+                from .annotation_web import create_app
+                ws,_,_=load_validation(pilot,args.run)
+                store=AnnotationStore(args.run/"annotations.sqlite3",ws)
+                print(f"Независимая разметка: http://127.0.0.1:{args.port}",flush=True)
+                uvicorn.run(create_app(ws,store),host="127.0.0.1",port=args.port,proxy_headers=False,access_log=False)
+                return 0
+            else:
+                result=evaluate_validation(pilot,args.run,args.archive,args.output_dir)
         elif args.command == "validation-sales-sample":
             from datetime import date, datetime, timedelta, timezone
             from .annotation_audit import find_snapshot

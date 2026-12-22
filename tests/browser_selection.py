@@ -163,5 +163,42 @@ class ComparisonBrowserTests(Base):
                 browser.close()
 
 
+class ValidationBrowserTests(Base):
+    def test_blind_mode_and_finish(self):
+        from fuzzy_search_research.annotation_store import AnnotationStore
+        self.ws.stage="validation"
+        self.ws.pool_version="validation-test"
+        self.ws.fingerprint="synthetic-validation"
+        store=AnnotationStore(self.root/"validation.sqlite3",self.ws)
+        nid="B2-P001"
+        for pid in self.ws.pools[nid]:
+            store.judge(nid,pid,"not_relevant","not_assessed","catalog","Синтетический тест",0)
+        client=TestClient(create_app(self.ws,store),base_url="http://127.0.0.1:8765")
+        self.addCleanup(client.close)
+        errors=[]
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(**({"executable_path":os.environ["PLAYWRIGHT_CHROMIUM_EXECUTABLE"]} if os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE") else {}))
+            try:
+                page=browser.new_page(viewport={"width":1500,"height":1200})
+                page.on("pageerror",lambda err:errors.append(str(err)))
+                def route_request(route):
+                    req=route.request
+                    response=client.request(req.method,req.url,headers=req.headers,content=req.post_data_buffer)
+                    route.fulfill(status=response.status_code,headers=dict(response.headers),body=response.content)
+                page.route("http://127.0.0.1:8765/**",route_request)
+                page.goto("http://127.0.0.1:8765/")
+                expect(page.locator("#need-id")).to_contain_text(nid)
+                expect(page.locator("#compare-link")).to_be_hidden()
+                expect(page.locator("#catalog-tab")).to_be_hidden()
+                expect(page.locator("#finish-validation")).to_be_enabled()
+                page.locator("#finish-validation").click()
+                expect(page.locator("#need-id")).to_contain_text("B1B-P001")
+                expect(page.locator("#finish-validation")).to_be_disabled()
+                self.assertEqual(store.summary(nid)["review_state"],"pool_reviewed")
+                self.assertEqual(errors,[])
+            finally:
+                browser.close()
+
+
 if __name__=="__main__":
     unittest.main()

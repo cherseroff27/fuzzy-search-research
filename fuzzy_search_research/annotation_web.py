@@ -82,6 +82,8 @@ def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, compa
 
     # Separate GET-only demonstration. The annotation page/API never expose rankings.
     comparison = None
+    if ws.stage == "validation" and (comparison_run is not None or comparison_archive is not None):
+        raise ResearchError("Сравнение отключено в независимой разметке.")
     if comparison_run is not None or comparison_archive is not None:
         try:
             from .comparison import Comparison
@@ -91,6 +93,8 @@ def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, compa
 
     def get_comparison():
         nonlocal comparison
+        if ws.stage == "validation":
+            raise KeyError("Сравнение отключено в независимой разметке.")
         if comparison is None:
             try:
                 from .comparison import Comparison
@@ -101,6 +105,8 @@ def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, compa
 
     @app.get("/compare")
     def compare_page():
+        if ws.stage == "validation":
+            raise KeyError("Сравнение отключено в независимой разметке.")
         return FileResponse(ASSETS / "compare.html", media_type="text/html")
 
     @app.get("/compare.js")
@@ -131,7 +137,7 @@ def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, compa
     def overview():
         summaries = {r["need_id"]: r for r in store.overview()}
         return {
-            "version": __version__, "snapshot_sha256": ws.snapshot_hash,
+            "version": __version__, "stage": ws.stage, "snapshot_sha256": ws.snapshot_hash,
             "dataset_sha256": ws.dataset_hash, "products": len(ws.products),
             "queries": sum(map(len, ws.queries.values())), "groups": ws.groups,
             "needs": [{"need_id": nid, "need_source": need["need_source"],
@@ -178,6 +184,6 @@ def create_app(ws: Workspace, store: AnnotationStore, comparison_run=None, compa
     @app.get("/api/export")
     def export():
         return Response(store.export(), media_type="application/zip",
-                        headers={"Content-Disposition": 'attachment; filename="pilot_annotations.zip"'})
+                        headers={"Content-Disposition": f'attachment; filename="{ws.stage}_annotations.zip"'})
 
     return app

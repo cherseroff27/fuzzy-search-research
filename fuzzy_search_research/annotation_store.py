@@ -75,6 +75,8 @@ class AnnotationStore:
             raise KeyError("Потребность не найдена.")
         if product_id is not None and product_id not in self.ws.products:
             raise KeyError("Товар не найден среди неархивных позиций.")
+        if self.ws.stage == "validation" and product_id is not None and product_id not in self.ws.pools[need_id]:
+            raise ResearchError("Товар не входит в фиксированный независимый пул.")
 
     @staticmethod
     def _event(con, nid, pid, action, old, new):
@@ -263,6 +265,8 @@ class AnnotationStore:
         if state == "pool_reviewed" and (not summary["pool_size"] or
                                          summary["pool_judged"] != summary["pool_size"]):
             raise ResearchError("Для закрытия пула нужно разметить все его позиции.")
+        if state == "catalog_exhaustive" and self.ws.stage == "validation":
+            raise ResearchError("Для независимого теста завершайте только пул.")
         if state == "catalog_exhaustive" and summary["judged"] != summary["catalog_size"]:
             raise ResearchError("Весь каталог ещё не размечен.")
         old = con.execute("SELECT * FROM reviews WHERE need_id=?", (nid,)).fetchone()
@@ -299,14 +303,14 @@ class AnnotationStore:
             w.writeheader()
             w.writerows(rows)
             return stream.getvalue().encode("utf-8")
-        manifest = {"schema_version": 1, "software_version": __version__, "pool_version": POOL_VERSION,
-                    "stage": "pilot", "created_utc": utc_now(), "snapshot_sha256": self.ws.snapshot_hash,
+        manifest = {"schema_version": 1, "software_version": __version__, "pool_version": self.ws.pool_version,
+                    "stage": self.ws.stage, "created_utc": utc_now(), "snapshot_sha256": self.ws.snapshot_hash,
                     "dataset_sha256": self.ws.dataset_hash, "source_manifest_sha256": self.ws.manifest_hash,
                     "provenance_sha256": self.ws.provenance_hash, "fingerprint": self.ws.fingerprint,
                     "counts": {"needs": len(reviews), "queries": sum(map(len, self.ws.queries.values())),
                                "products": len(self.ws.products), "judgments": len(qrels), "events": len(events),
                                "pool_pairs": len(pool)},
-                    "warning": "Pool judgments are not exhaustive by default; unknown and unjudged are not negative. Pilot only. Private data."}
+                    "warning": "Pool judgments are not exhaustive by default; unknown and unjudged are not negative. Private data."}
         qfields = ("need_id", "product_id", "label", "preference", "evidence_type", "rationale", "revision", "updated_utc")
         data = {"qrels.csv": csv_bytes(qfields, qrels),
                 "need_status.csv": csv_bytes(list(reviews[0]), reviews),

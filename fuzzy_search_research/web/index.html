@@ -10,7 +10,7 @@
 <body>
   <header class="topbar">
     <div><h1>Разметка релевантности</h1><p id="catalog-info" class="muted">Загрузка локального снимка…</p></div>
-    <div class="row heading"><a class="button secondary" href="/compare">Сравнение алгоритмов</a><a class="button secondary" href="/api/export" download>Экспорт разметки ZIP</a></div>
+    <div class="row heading"><a class="button secondary" id="compare-link" href="/compare">Сравнение алгоритмов</a><a class="button secondary" href="/api/export" download>Экспорт разметки ZIP</a></div>
   </header>
   <div id="notice" role="status" aria-live="polite"></div>
   <main class="layout">
@@ -35,7 +35,7 @@
         <div id="stats" class="stats" aria-label="Ход разметки"></div>
       </section>
       <section id="candidate-panel" class="panel" hidden>
-        <div class="row heading"><h2>Товары-кандидаты</h2><span id="candidate-total" class="muted"></span></div>
+        <div class="row heading"><h2>Товары-кандидаты</h2><div class="row"><span id="candidate-total" class="muted"></span><button type="button" id="finish-validation" hidden>Завершить пул и далее</button></div></div>
         <div class="tabs" role="group" aria-label="Область поиска">
           <button type="button" class="tab active" id="pool-tab">Пул кандидатов</button>
           <button type="button" class="tab" id="catalog-tab">Весь каталог</button>

@@ -39,7 +39,7 @@ def require(ok, message):
 def identity(ws):
     return {"fingerprint": ws.fingerprint, "snapshot_sha256": ws.snapshot_hash,
             "dataset_sha256": ws.dataset_hash, "source_manifest_sha256": ws.manifest_hash,
-            "provenance_sha256": ws.provenance_hash, "pool_version": POOL_VERSION}
+            "provenance_sha256": ws.provenance_hash, "pool_version": ws.pool_version}
 
 
 def digest(data):
@@ -63,7 +63,7 @@ def load_export(ws, path):
             require(sorted(z.namelist()) == sorted((*EXPORT_FILES, "manifest.json")),
                     "Некорректный состав ZIP.")
             manifest = json.loads(z.read("manifest.json"))
-            require(manifest["schema_version"] == 1 and manifest["stage"] == "pilot"
+            require(manifest["schema_version"] == 1 and manifest["stage"] == ws.stage
                     and all(manifest[key] == value for key, value in identity(ws).items()),
                     "Экспорт принадлежит другой версии каталога или пилота.")
             content = {name: z.read(name) for name in EXPORT_FILES}
@@ -76,6 +76,8 @@ def load_export(ws, path):
                     "Некорректная или повторная пара пула.")
             pools[nid].add(pid)
         require(all(ws.pools[nid] <= pools[nid] for nid in ws.needs), "Исходный пул неполон.")
+        if ws.stage == "validation":
+            require(all(pools[nid] == ws.pools[nid] for nid in ws.needs), "Независимый пул изменён.")
         labels = {nid: {} for nid in ws.needs}
         for row in csv_rows(content["qrels.csv"], ("need_id", "product_id", "label", "preference",
                                                     "evidence_type", "rationale", "revision", "updated_utc")):
@@ -153,9 +155,16 @@ def query_metrics(ranking, labels):
 
 def evaluate(ws, rankings, labels, ids, positive, methods=METHODS):
     queries = query_index(ws)
-    cohorts = {"all": ids, "initial_positive": positive}
-    cohorts.update({src: [qid for qid in ids if queries[qid]["query_source"] == src]
-                    for src in ("B2", "B1a", "B1b")})
+    if ws.stage == "validation":
+        cohorts = {"all": ids, "confirmed_positive": positive}
+        cohorts.update({src: [qid for qid in ids if queries[qid]["query_source"] == src]
+                        for src in ("natural", "variant")})
+        for cls in sorted({q["variant_class"] for q in queries.values()}):
+            cohorts["paired_class_" + cls] = [qid for qid in ids if queries[qid]["variant_class"] == cls]
+    else:
+        cohorts = {"all": ids, "initial_positive": positive}
+        cohorts.update({src: [qid for qid in ids if queries[qid]["query_source"] == src]
+                        for src in ("B2", "B1a", "B1b")})
     report = {}
     for method in methods:
         rows = {qid: query_metrics([hit["product_id"] for hit in rankings[method][qid]],
