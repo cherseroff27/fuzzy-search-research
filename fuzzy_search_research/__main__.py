@@ -38,6 +38,12 @@ def main():
     p.add_argument("--needs", nargs="+", default=[], metavar="NEED_ID")
     p.add_argument("--pair", action="append", default=[], metavar="NEED_ID:PRODUCT_ID")
     p.add_argument("--output", type=Path, default=None, help="Новый JSON; не перезаписывается")
+    p = commands.add_parser("annotation-correct", help="Проверка и применение локального плана исправлений")
+    p.add_argument("plan", type=Path, help="Приватный JSON-план")
+    p.add_argument("--snapshot", type=Path, default=None)
+    p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
+    p.add_argument("--database", type=Path, default=None)
+    p.add_argument("--apply", action="store_true", help="Создать резервную копию и применить; иначе только проверка")
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -61,6 +67,28 @@ def main():
             write_inspection(report, path)
             result = {"inspection": str(path), "needs": len(report["needs"]),
                       "rows": len(report["rows"]), "database_modified": False}
+        elif args.command == "annotation-correct":
+            from .annotation_audit import find_snapshot
+            from .annotation_correction import read_plan, correct_annotations
+            from .annotation_data import load_workspace
+            from .annotation_store import AnnotationStore
+            from .snapshot import utc_now
+            import sqlite3
+            ws = load_workspace(args.snapshot or find_snapshot(args.dataset), args.dataset)
+            database = args.database or args.dataset / "annotations.sqlite3"
+            plan, checksum = read_plan(args.plan)
+            result = correct_annotations(ws, database, plan, apply=args.apply)
+            result["plan_sha256"] = checksum
+            if args.apply:
+                # The correction is already committed; report export failures separately.
+                path = args.dataset / ("annotation_audited_" + utc_now().replace(":", "") + ".zip")
+                try:
+                    data = AnnotationStore(database, ws).export()
+                    with path.open("xb") as f:
+                        f.write(data)
+                    result["export"] = str(path)
+                except (ResearchError, OSError, sqlite3.Error) as exc:
+                    result["export_warning"] = "Исправления сохранены, но экспорт не создан: " + str(exc)
         elif args.command in ("annotate", "annotation-export"):
             from .annotation_data import load_workspace
             from .annotation_store import AnnotationStore

@@ -254,24 +254,27 @@ class AnnotationStore:
                            "in_pool": pid in self.ws.pools[nid] or pid in pinned})
         return {"total": len(ids), "offset": offset, "limit": limit, "items": result}
 
-    def review(self, nid, state, rationale):
+    def _write_review(self, con, nid, state, rationale):
         self.validate(nid)
         rationale = rationale.strip()
         if state not in REVIEW_STATES or len(rationale) > 4000 or not rationale:
             raise ResearchError("Выберите состояние проверки и заполните обоснование.")
+        summary = self._summary(con, nid)
+        if state == "pool_reviewed" and (not summary["pool_size"] or
+                                         summary["pool_judged"] != summary["pool_size"]):
+            raise ResearchError("Для закрытия пула нужно разметить все его позиции.")
+        if state == "catalog_exhaustive" and summary["judged"] != summary["catalog_size"]:
+            raise ResearchError("Весь каталог ещё не размечен.")
+        old = con.execute("SELECT * FROM reviews WHERE need_id=?", (nid,)).fetchone()
+        new = {"need_id": nid, "state": state, "rationale": rationale, "updated_utc": utc_now()}
+        con.execute("INSERT OR REPLACE INTO reviews VALUES (?,?,?,?)", tuple(new.values()))
+        self._event(con, nid, None, "review", dict(old) if old else None, new)
+        return self._summary(con, nid)
+
+    def review(self, nid, state, rationale):
         with self.connect() as con:
             con.execute("BEGIN IMMEDIATE")
-            summary = self._summary(con, nid)
-            if state == "pool_reviewed" and (not summary["pool_size"] or
-                                             summary["pool_judged"] != summary["pool_size"]):
-                raise ResearchError("Для закрытия пула нужно разметить все его позиции.")
-            if state == "catalog_exhaustive" and summary["judged"] != summary["catalog_size"]:
-                raise ResearchError("Весь каталог ещё не размечен.")
-            old = con.execute("SELECT * FROM reviews WHERE need_id=?", (nid,)).fetchone()
-            new = {"need_id": nid, "state": state, "rationale": rationale, "updated_utc": utc_now()}
-            con.execute("INSERT OR REPLACE INTO reviews VALUES (?,?,?,?)", tuple(new.values()))
-            self._event(con, nid, None, "review", dict(old) if old else None, new)
-            return self._summary(con, nid)
+            return self._write_review(con, nid, state, rationale)
 
     def history(self, nid, limit=100):
         self.validate(nid)
