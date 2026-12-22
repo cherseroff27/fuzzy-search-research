@@ -10,3 +10,13 @@
 .candidate-table td:nth-child(2){width:43%;color:var(--text);font-weight:600}.candidate-table td:nth-child(3){width:25%;color:var(--muted)}.candidate-table td:nth-child(4){width:13%}.candidate-table td:nth-child(5){width:auto}
 
 @media(min-width:1100px){.quick-fields{grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) minmax(0,1fr) minmax(0,.9fr)}}
+
+/* v0.2.2: full selection cell and mouse marquee; no changes to judgment data. */
+.candidate-table th:first-child,.candidate-table td:first-child{width:64px;min-width:64px}
+.candidate-table td.check-cell{position:relative;padding:0}
+.check-hit{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.check-hit:hover{background:#2459a914}
+.check-hit input{margin:0;padding:0;flex:none}
+.marquee-pending,.marquee-pending *{user-select:none;-webkit-user-select:none}
+#selection-marquee{position:fixed;z-index:10;pointer-events:none;border:1px solid #3777d4;background:#3777d426}
+.selection-hint{margin:8px 0}

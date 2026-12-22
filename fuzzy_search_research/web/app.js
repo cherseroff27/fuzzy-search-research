@@ -55,6 +55,7 @@ function drawNeed(){
 }
 async function choose(nid){
   if(state.busy||$("judge-dialog").open)return;
+  finishMarquee(true);
   state.nid=nid;state.need=null;state.offset=0;state.mode="pool";
   state.checked.clear();state.activeId=null;state.activeIndex=0;state.items=[];
   $("quick-note").value="";$("quick-reason").selectedIndex=0;$("quick-unknown-reason").selectedIndex=0;$("quick-evidence").selectedIndex=0;$("quick-pref").value="not_assessed";
@@ -110,6 +111,96 @@ function toggleChecked(pid,value){
   if(value)state.checked.add(pid);else state.checked.delete(pid);
   setActive(pid);syncQuick();
 }
+// Marquee selection is a transient UI operation, never an annotation API call.
+const candidateBody=$("candidate-list"), candidateWrap=$("candidate-wrap"), marqueeBox=$("selection-marquee");
+let marquee=null, suppressDragClick=false;
+function clamp(value,min,max){return Math.max(min,Math.min(max,value));}
+function marqueeBounds(){
+  const body=candidateBody.getBoundingClientRect(),wrap=candidateWrap.getBoundingClientRect();
+  const panel=document.querySelector(".quick-panel").getBoundingClientRect();
+  return {body,left:Math.max(0,body.left,wrap.left),right:Math.min(window.innerWidth,body.right,wrap.right),
+    top:Math.max(0,body.top,wrap.top,panel.bottom),bottom:Math.min(window.innerHeight,body.bottom,wrap.bottom)};
+}
+function updateMarquee(){
+  if(!marquee?.dragging)return;
+  const {body,left,right,top,bottom}=marqueeBounds();
+  const aX=body.left+marquee.anchorX,aY=body.top+marquee.anchorY;
+  if(right<=left||bottom<=top){marqueeBox.hidden=true;return;}
+  const bX=clamp(marquee.x,left,right),bY=clamp(marquee.y,top,bottom);
+  const x1=Math.min(aX,bX),x2=Math.max(aX,bX)+1,y1=Math.min(aY,bY),y2=Math.max(aY,bY)+1;
+  const chosen=new Set(marquee.additive?marquee.before:[]);
+  for(const row of candidateBody.rows){
+    // Already judged rows have no checkbox; the data guard below is independent.
+    if(!row.querySelector('input[type="checkbox"]'))continue;
+    const r=row.getBoundingClientRect();
+    if(r.left<x2&&r.right>x1&&r.top<y2&&r.bottom>y1)chosen.add(row.dataset.pid);
+  }
+  state.checked=new Set(unjudgedItems().filter(x=>chosen.has(x.product.id)).map(x=>x.product.id));
+  const l=Math.max(x1,left),t=Math.max(y1,top),r=Math.min(x2,right),b=Math.min(y2,bottom);
+  marqueeBox.hidden=r<=l||b<=t;
+  Object.assign(marqueeBox.style,{left:l+"px",top:t+"px",width:Math.max(0,r-l)+"px",height:Math.max(0,b-t)+"px"});
+  syncQuick();
+}
+function marqueeScroll(){
+  if(!marquee?.dragging)return;
+  const {left,right,top,bottom}=marqueeBounds();
+  // Scroll vertically near the visible list edges, not over the sticky controls.
+  if(marquee.x>=left&&marquee.x<=right&&bottom>top){
+    const edge=Math.min(36,(bottom-top)/3);
+    const speed=bottom===window.innerHeight&&marquee.y>bottom-edge&&marquee.y<=bottom+36?14:
+      top>candidateBody.getBoundingClientRect().top&&marquee.y<top+edge&&marquee.y>=top-36?-14:0;
+    if(speed){const previous=window.scrollY;window.scrollBy(0,speed);if(window.scrollY!==previous)updateMarquee();}
+  }
+  marquee.frame=requestAnimationFrame(marqueeScroll);
+}
+function finishMarquee(cancel=false){
+  if(!marquee)return;
+  const current=marquee;marquee=null;
+  cancelAnimationFrame(current.frame);
+  document.body.classList.remove("marquee-pending");marqueeBox.hidden=true;
+  if(candidateWrap.hasPointerCapture(current.pointerId))candidateWrap.releasePointerCapture(current.pointerId);
+  if(current.dragging){
+    if(cancel)state.checked=current.before;
+    // The browser may synthesize a click after pointerup; do not activate a row/control.
+    suppressDragClick=true;
+    syncQuick();
+  }
+}
+candidateBody.addEventListener("pointerdown",event=>{
+  if(event.button!==0||event.pointerType!=="mouse"||state.busy||state.loading||!state.need||
+    !unjudgedItems().length||!event.target.closest("tr")||event.target.closest("button,a,textarea,select"))return;
+  finishMarquee(true);
+  const body=candidateBody.getBoundingClientRect();
+  marquee={pointerId:event.pointerId,x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,
+    anchorX:event.clientX-body.left,anchorY:event.clientY-body.top,before:new Set(state.checked),
+    additive:event.ctrlKey||event.metaKey,dragging:false,frame:0};
+  document.body.classList.add("marquee-pending");
+});
+window.addEventListener("pointermove",event=>{
+  if(!marquee||event.pointerId!==marquee.pointerId)return;
+  if(!(event.buttons&1)){finishMarquee(true);return;}
+  marquee.x=event.clientX;marquee.y=event.clientY;
+  if(!marquee.dragging){
+    if(Math.hypot(marquee.x-marquee.startX,marquee.y-marquee.startY)<5)return;
+    marquee.dragging=true;
+    candidateWrap.setPointerCapture(event.pointerId);
+    window.getSelection()?.removeAllRanges();
+    marquee.frame=requestAnimationFrame(marqueeScroll);
+  }
+  event.preventDefault();updateMarquee();
+},{passive:false});
+window.addEventListener("pointerup",event=>{
+  if(!marquee||event.pointerId!==marquee.pointerId)return;
+  if(marquee.dragging){marquee.x=event.clientX;marquee.y=event.clientY;updateMarquee();}
+  finishMarquee();
+});
+window.addEventListener("pointercancel",event=>{if(marquee?.pointerId===event.pointerId)finishMarquee(true);});
+candidateWrap.addEventListener("lostpointercapture",event=>{if(marquee?.pointerId===event.pointerId)finishMarquee(true);});
+window.addEventListener("blur",()=>finishMarquee(true));
+window.addEventListener("scroll",()=>{if(marquee?.dragging)updateMarquee();},{passive:true,capture:true});
+// Reset on a new genuine press, and suppress only the click from a completed/cancelled drag.
+document.addEventListener("pointerdown",()=>{suppressDragClick=false;},true);
+document.addEventListener("click",event=>{if(suppressDragClick&&event.detail>0){suppressDragClick=false;event.preventDefault();event.stopImmediatePropagation();}},true);
 function highlightNumbers(cell,text){
   // Display only literal numeric fragments; no guessed characteristics or scores.
   const chunks=String(text).split(/(\d+(?:[.,]\d+)?)/g);
@@ -122,8 +213,10 @@ function makeCandidateRow(item){
   if(item.judgment.label==="unjudged"){
     tr.tabIndex=0;
     const input=el("input");input.type="checkbox";input.setAttribute("aria-label","Выбрать "+p.name);
-    input.addEventListener("change",()=>toggleChecked(p.id,input.checked));check.append(input);
-    tr.addEventListener("click",e=>{if(!e.target.closest("button,input")){tr.focus({preventScroll:true});setActive(p.id);}});
+    const hit=el("label",undefined,"check-hit");hit.title="Выбрать / снять выбор";
+    input.addEventListener("change",()=>toggleChecked(p.id,input.checked));hit.append(input);check.append(hit);
+    check.classList.add("check-cell");
+    tr.addEventListener("click",e=>{if(!e.target.closest("button,input,label")){tr.focus({preventScroll:true});setActive(p.id);}});
   }else check.textContent="—";
   const groupCell=el("td");
   if(p.pathName){
@@ -147,6 +240,7 @@ function makeCandidateRow(item){
 }
 async function loadCandidates(){
   if(!state.need)return;
+  finishMarquee(true);
   const request=++state.request,nid=state.nid;state.loading=true;state.checked.clear();state.items=[];
   $("pool-tab").classList.toggle("active",state.mode==="pool");$("catalog-tab").classList.toggle("active",state.mode==="catalog");
   $("scope-hint").textContent=state.mode==="pool"?"Пул — начальный список, а не эталон. Проверьте полноту через весь каталог.":"Поиск по всему неархивному каталогу. Можно добавить товар в пул или оценить сразу.";
@@ -214,6 +308,7 @@ async function undoQuick(){
 }
 function openJudge(item){
   if(state.busy||state.loading)return;
+  finishMarquee(true);
   state.selected={...item,nid:state.nid};const j=item.judgment;
   $("judge-product").textContent=item.product.name;
   $("judge-info").textContent=[item.product.pathName,item.product.code&&"Код: "+item.product.code,"ID: "+item.product.id].filter(Boolean).join(" · ");
@@ -229,7 +324,7 @@ function syncJudge(){
   if($("judge-pref").disabled)$("judge-pref").value="not_assessed";
   $("evidence").disabled=v==="unjudged";$("evidence").required=v!=="unjudged";$("rationale").required=v!=="unjudged";
 }
-function busy(value){state.busy=value;$("save-judge").disabled=value;$("close-judge").disabled=value;$("pin").disabled=value||!!state.selected?.in_pool;syncQuick();}
+function busy(value){if(value)finishMarquee(true);state.busy=value;$("save-judge").disabled=value;$("close-judge").disabled=value;$("pin").disabled=value||!!state.selected?.in_pool;syncQuick();}
 $("judge-form").addEventListener("submit",async e=>{
   e.preventDefault();if(state.busy)return;busy(true);
   const x=state.selected;const label=document.querySelector('input[name="judgment"]:checked')?.value;
@@ -267,6 +362,7 @@ for(const label of ["relevant","not_relevant","unknown"])$("batch-"+label).addEv
 $("undo-quick").addEventListener("click",undoQuick);
 $("page-size").addEventListener("change",()=>{state.limit=Number($("page-size").value);state.offset=0;runCandidates();});
 document.addEventListener("keydown",event=>{
+  if(marquee?.dragging){event.preventDefault();if(event.key==="Escape")finishMarquee(true);return;}
   if(!state.need||$("judge-dialog").open||state.busy||state.loading||event.altKey||event.metaKey||event.repeat)return;
   if(event.target instanceof Element && event.target.closest("input:not([type=checkbox]),textarea,select,[contenteditable=true]"))return;
   if(event.ctrlKey){if(event.key.toLowerCase()==="z"&&state.lastQuick?.nid===state.nid){event.preventDefault();undoQuick();}return;}

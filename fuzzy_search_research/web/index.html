@@ -92,7 +92,8 @@
           <p id="quick-message" role="status" aria-live="polite"></p>
           <p class="muted quick-note">Оценка применяется только к явно выбранным непроверенным товарам. Неизвестно — недостаточно сведений. Релевантный — подтверждены все обязательные признаки; для known_item также идентичность товара. Существующие оценки меняются кнопкой «Изменить».</p>
         </section>
-        <div class="table-wrap">
+        <p class="muted selection-hint">Нажмите в ячейке возле галочки или протяните рамку по списку. Ctrl + рамка — добавить к выбору, Esc — отменить выделение рамкой.</p>
+        <div class="table-wrap" id="candidate-wrap">
           <table class="candidate-table"><thead><tr><th>Выбор</th><th>Товар</th><th>Группа и код</th><th>Оценка</th><th>Действие</th></tr></thead><tbody id="candidate-list"></tbody></table>
         </div>
         <div class="row pagination"><button id="prev-page" class="secondary" type="button">Предыдущая</button><span id="page-info"></span><label class="page-size">На странице<select id="page-size"><option>25</option><option selected>50</option><option>100</option></select></label><button id="next-page" class="secondary" type="button">Следующая</button></div>
@@ -109,6 +110,7 @@
       </section>
     </section>
   </main>
+  <div id="selection-marquee" aria-hidden="true" hidden></div>
   <dialog id="judge-dialog" aria-labelledby="judge-title">
     <form id="judge-form">
       <div class="row heading"><h2 id="judge-title">Оценка товара</h2><button id="close-judge" type="button" class="secondary">Закрыть</button></div>
