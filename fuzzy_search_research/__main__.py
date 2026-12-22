@@ -62,6 +62,12 @@ def main():
         if name == "pilot-expand":
             p.add_argument("--database", type=Path)
             p.add_argument("--apply", action="store_true")
+    p = commands.add_parser("validation-sample", help="Отбор примеров для независимых запросов (без поиска)")
+    p.add_argument("archive", type=Path, help="Итоговый ZIP экспертной разметки пилота")
+    p.add_argument("--snapshot", type=Path)
+    p.add_argument("--dataset", type=Path, default=Path("data/benchmark/pilot_v1"))
+    p.add_argument("--exclude-need", action="append", default=[])
+    p.add_argument("--output-dir", type=Path, default=Path("data/benchmark/validation_seed_v1"))
     args = parser.parse_args()
     try:
         if args.command == "probe":
@@ -107,6 +113,15 @@ def main():
                     result["export"] = str(path)
                 except (ResearchError, OSError, sqlite3.Error) as exc:
                     result["export_warning"] = "Исправления сохранены, но экспорт не создан: " + str(exc)
+        elif args.command == "validation-sample":
+            from .annotation_audit import find_snapshot
+            from .annotation_data import load_workspace
+            try:
+                from .validation_sample import sample_validation
+            except ImportError:
+                raise ResearchError('Установите зависимости: python -m pip install -e ".[test,experiment]"') from None
+            ws = load_workspace(args.snapshot or find_snapshot(args.dataset), args.dataset)
+            result = sample_validation(ws, args.archive, args.exclude_need, args.output_dir)
         elif args.command in ("pilot-run", "pilot-evaluate", "pilot-expand", "pilot-hybrid"):
             from .annotation_audit import find_snapshot
             from .annotation_data import load_workspace
